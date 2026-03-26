@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cortex Flow — Release Control</title>
+<style>
+:root {
+  --bg: #0a0a0a; --bg2: #111; --bg3: #1a1a1a; --border: #2a2a2a;
+  --text: #f0f0f0; --text2: #aaa; --text3: #666;
+  --green: #22c55e; --green2: #16a34a; --yellow: #eab308;
+  --red: #ef4444; --blue: #3b82f6; --purple: #a855f7;
+  --radius: 8px; --font: 'SF Mono', 'Fira Code', monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; height: 100vh; display: flex; flex-direction: column; }
+
+/* ── Header ── */
+#header { background: var(--bg2); border-bottom: 1px solid var(--border); padding: 0 20px; height: 52px; display: flex; align-items: center; gap: 16px; flex-shrink: 0; }
+#header h1 { font-size: 15px; font-weight: 700; color: var(--green); letter-spacing: 0.05em; }
+#header h1 span { color: var(--text2); font-weight: 400; }
+#platform-select { background: var(--bg3); border: 1px solid var(--border); color: var(--text); padding: 4px 10px; border-radius: var(--radius); font-family: var(--font); font-size: 12px; cursor: pointer; }
+.hbadge { font-size: 10px; padding: 2px 8px; border-radius: 20px; font-weight: 600; }
+.hbadge.live { background: #16a34a33; color: var(--green); border: 1px solid #16a34a55; }
+.hbadge.freeze { background: #ef444433; color: var(--red); border: 1px solid #ef444455; }
+#user-info { margin-left: auto; color: var(--text2); font-size: 11px; }
+#logout-btn { background: none; border: 1px solid var(--border); color: var(--text2); padding: 3px 10px; border-radius: var(--radius); cursor: pointer; font-size: 11px; font-family: var(--font); }
+#logout-btn:hover { color: var(--text); border-color: var(--text3); }
+
+/* ── Layout ── */
+#layout { display: flex; flex: 1; overflow: hidden; }
+#sidebar { width: 200px; background: var(--bg2); border-right: 1px solid var(--border); overflow-y: auto; flex-shrink: 0; padding: 12px 0; }
+#main { flex: 1; overflow-y: auto; padding: 20px; }
+
+/* ── Sidebar Nav ── */
+.nav-section { padding: 4px 12px 2px; font-size: 9px; letter-spacing: 0.1em; color: var(--text3); text-transform: uppercase; margin-top: 8px; }
+.nav-item { padding: 8px 16px; cursor: pointer; color: var(--text2); display: flex; align-items: center; gap: 8px; transition: background 0.1s; border-left: 2px solid transparent; }
+.nav-item:hover { background: var(--bg3); color: var(--text); }
+.nav-item.active { background: #22c55e11; color: var(--green); border-left-color: var(--green); }
+.nav-item .icon { font-size: 14px; width: 18px; text-align: center; }
+
+/* ── Cards & Grids ── */
+.page { display: none; }
+.page.active { display: block; }
+.page-title { font-size: 18px; font-weight: 700; margin-bottom: 20px; color: var(--text); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-bottom: 20px; }
+.card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+.card-title { font-size: 11px; color: var(--text2); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 8px; }
+.card-val { font-size: 28px; font-weight: 700; color: var(--text); }
+.card-sub { font-size: 11px; color: var(--text3); margin-top: 4px; }
+
+/* ── Tables ── */
+.tbl-wrap { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; margin-bottom: 20px; }
+table { width: 100%; border-collapse: collapse; }
+th { background: var(--bg3); color: var(--text2); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--border); }
+td { padding: 10px 12px; border-bottom: 1px solid var(--border); color: var(--text); vertical-align: middle; }
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: var(--bg3); }
+
+/* ── Badges ── */
+.badge { display: inline-block; font-size: 10px; padding: 2px 8px; border-radius: 20px; font-weight: 600; }
+.badge.live, .badge.reconciled, .badge.done { background: #16a34a22; color: var(--green); border: 1px solid #16a34a44; }
+.badge.deploying, .badge.uat { background: #3b82f622; color: var(--blue); border: 1px solid #3b82f644; }
+.badge.draft, .badge.assembling, .badge.pending { background: #eab30822; color: var(--yellow); border: 1px solid #eab30844; }
+.badge.failed, .badge.rolled_back, .badge.rejected { background: #ef444422; color: var(--red); border: 1px solid #ef444444; }
+.badge.ai { background: #a855f722; color: var(--purple); border: 1px solid #a855f744; }
+.badge.human { background: #22c55e22; color: var(--green); border: 1px solid #22c55e44; }
+
+/* ── Buttons ── */
+.btn { padding: 7px 14px; border-radius: var(--radius); font-family: var(--font); font-size: 12px; font-weight: 600; cursor: pointer; border: none; transition: opacity 0.15s; }
+.btn:hover { opacity: 0.85; }
+.btn-green { background: var(--green2); color: #fff; }
+.btn-red { background: #b91c1c; color: #fff; }
+.btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--text2); }
+.btn-blue { background: #1d4ed8; color: #fff; }
+.btn-row { display: flex; gap: 8px; margin-bottom: 16px; }
+
+/* ── Risk Bars ── */
+.risk-bar { width: 80px; height: 6px; background: var(--bg3); border-radius: 3px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px; }
+.risk-fill { height: 100%; border-radius: 3px; transition: width 0.3s; }
+
+/* ── Deploy Log ── */
+.deploy-log { background: #000; border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; font-family: var(--font); font-size: 11px; max-height: 300px; overflow-y: auto; }
+.deploy-log .step-done { color: var(--green); }
+.deploy-log .step-start { color: var(--blue); }
+.deploy-log .step-fail { color: var(--red); }
+
+/* ── Modal ── */
+.modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 1000; align-items: center; justify-content: center; }
+.modal-overlay.open { display: flex; }
+.modal { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; padding: 24px; width: 480px; max-width: 90vw; }
+.modal h3 { font-size: 15px; font-weight: 700; margin-bottom: 16px; }
+.field { margin-bottom: 12px; }
+.field label { display: block; font-size: 11px; color: var(--text2); margin-bottom: 4px; }
+.field input, .field select, .field textarea { width: 100%; background: var(--bg3); border: 1px solid var(--border); color: var(--text); padding: 8px 10px; border-radius: var(--radius); font-family: var(--font); font-size: 12px; }
+.field textarea { resize: vertical; min-height: 80px; }
+.modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+
+/* ── Login ── */
+#login-screen { position: fixed; inset: 0; background: var(--bg); display: flex; align-items: center; justify-content: center; z-index: 9999; }
+.login-box { width: 360px; }
+.login-box h1 { font-size: 22px; color: var(--green); margin-bottom: 6px; }
+.login-box p { color: var(--text2); font-size: 12px; margin-bottom: 24px; }
+.login-error { color: var(--red); font-size: 11px; margin-top: 8px; min-height: 16px; }
+
+/* ── Release Wall ── */
+.release-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+.release-card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; position: relative; }
+.release-card.live-card { border-color: #16a34a55; box-shadow: 0 0 0 1px #16a34a22; }
+.release-card .rc-name { font-size: 14px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
+.release-card .rc-dedic { font-size: 11px; color: var(--text2); font-style: italic; margin-bottom: 10px; line-height: 1.4; }
+.release-card .rc-meta { font-size: 10px; color: var(--text3); display: flex; gap: 12px; flex-wrap: wrap; }
+
+/* ── Toast ── */
+#toast { position: fixed; bottom: 24px; right: 24px; z-index: 9998; }
+.toast-msg { background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 16px; margin-top: 8px; font-size: 12px; min-width: 240px; animation: slideIn 0.2s ease; }
+.toast-msg.success { border-color: #16a34a55; color: var(--green); }
+.toast-msg.error { border-color: #ef444455; color: var(--red); }
+@keyframes slideIn { from { transform: translateX(20px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+</style>
+</head>
+<body>
+
+<!-- Login Screen -->
+<div id="login-screen">
+  <div class="login-box">
+    <h1>⬡ Cortex Flow</h1>
+    <p>Release Control — Jubilee Software</p>
+    <div class="field"><label>Email</label><input type="email" id="login-email" placeholder="admin@jubileesoftware.com"></div>
+    <div class="field"><label>Password</label><input type="password" id="login-pass"></div>
+    <button class="btn btn-green" onclick="doLogin()" style="width:100%">Sign In</button>
+    <div class="login-error" id="login-err"></div>
+  </div>
+</div>
+
+<!-- Main App -->
+<div id="app" style="display:none;flex-direction:column;height:100%">
+  <!-- Header -->
+  <div id="header">
+    <h1>⬡ CORTEX <span>FLOW</span></h1>
+    <select id="platform-select" onchange="switchPlatform(this.value)"><option value="">— Select Platform —</option></select>
+    <span class="hbadge live" id="platform-status" style="display:none">LIVE</span>
+    <span class="hbadge freeze" id="freeze-badge" style="display:none">DEPLOY FREEZE</span>
+    <span id="user-info"></span>
+    <button class="btn btn-ghost" id="logout-btn" onclick="doLogout()">Sign Out</button>
+  </div>
+  <div id="layout">
+    <!-- Sidebar -->
+    <div id="sidebar">
+      <div class="nav-section">Overview</div>
+      <div class="nav-item active" onclick="showPage('dashboard')" data-page="dashboard"><span class="icon">⊞</span> Dashboard</div>
+      <div class="nav-item" onclick="showPage('release-wall')" data-page="release-wall"><span class="icon">🏛</span> Release Wall</div>
+      <div class="nav-section">Pipeline</div>
+      <div class="nav-item" onclick="showPage('snapshots')" data-page="snapshots"><span class="icon">📦</span> Snapshots</div>
+      <div class="nav-item" onclick="showPage('candidates')" data-page="candidates"><span class="icon">⚖</span> Reconcile</div>
+      <div class="nav-item" onclick="showPage('releases')" data-page="releases"><span class="icon">🚀</span> Releases</div>
+      <div class="nav-section">Runtime</div>
+      <div class="nav-item" onclick="showPage('features')" data-page="features"><span class="icon">🚩</span> Feature Flags</div>
+      <div class="nav-item" onclick="showPage('watchdog')" data-page="watchdog"><span class="icon">👁</span> Watchdog</div>
+      <div class="nav-item" onclick="showPage('impact')" data-page="impact"><span class="icon">✦</span> Impact</div>
+      <div class="nav-section">Config</div>
+      <div class="nav-item" onclick="showPage('systems')" data-page="systems"><span class="icon">⚙</span> Systems</div>
+      <div class="nav-item" onclick="showPage('platforms')" data-page="platforms"><span class="icon">🌐</span> Platforms</div>
+      <div class="nav-item" onclick="showPage('notifications')" data-page="notifications"><span class="icon">🔔</span> Notify</div>
+      <div class="nav-item" onclick="showPage('calendar')" data-page="calendar"><span class="icon">📅</span> Calendar</div>
+      <div class="nav-section">Governance</div>
+      <div class="nav-item" onclick="showPage('audit')" data-page="audit"><span class="icon">📋</span> Audit Log</div>
+      <div class="nav-item" onclick="showPage('security')" data-page="security"><span class="icon">🔒</span> Security</div>
+    </div>
+    <!-- Main Content -->
+    <div id="main">
+
+      <!-- DASHBOARD -->
+      <div id="page-dashboard" class="page active">
+        <div class="page-title">Dashboard</div>
+        <div class="grid3" id="dash-stats">
+          <div class="card"><div class="card-title">Active Snapshots</div><div class="card-val" id="stat-snapshots">—</div><div class="card-sub">Pending review</div></div>
+          <div class="card"><div class="card-title">Live Release</div><div class="card-val" id="stat-live" style="font-size:14px;margin-top:4px">—</div><div class="card-sub" id="stat-live-sub"></div></div>
+          <div class="card"><div class="card-title">Watchdog</div><div class="card-val" id="stat-watchdog" style="font-size:16px;margin-top:4px">—</div><div class="card-sub" id="stat-watchdog-sub"></div></div>
+        </div>
+        <div class="tbl-wrap">
+          <table><thead><tr><th>Recent Activity</th><th>Actor</th><th>Platform</th><th>Time</th></tr></thead>
+          <tbody id="dash-activity"></tbody></table>
+        </div>
+      </div>
+
+      <!-- RELEASE WALL -->
+      <div id="page-release-wall" class="page">
+        <div class="page-title">Release Wall</div>
+        <div class="release-wall" id="release-wall-grid"></div>
+      </div>
+
+      <!-- SNAPSHOTS -->
+      <div id="page-snapshots" class="page">
+        <div class="page-title">Snapshots</div>
+        <div class="btn-row">
+          <button class="btn btn-green" onclick="openModal('modal-submit-snapshot')">+ Submit Snapshot</button>
+        </div>
+        <div class="tbl-wrap">
+          <table><thead><tr><th>ID</th><th>System</th><th>Attribution</th><th>Risk</th><th>Status</th><th>Submitted</th></tr></thead>
+          <tbody id="snapshots-tbl"></tbody></table>
+        </div>
+      </div>
+
+      <!-- CANDIDATES / RECONCILE -->
+      <div id="page-candidates" class="page">
+        <div class="page-title">Reconcile</div>
+        <div class="btn-row">
+          <button class="btn btn-green" onclick="openModal('modal-create-candidate')">+ New Candidate</button>
+        </div>
+        <div class="tbl-wrap">
+          <table><thead><tr><th>Candidate</th><th>Platform</th><th>Snapshots</th><th>Conflicts</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody id="candidates-tbl"></tbody></table>
+        </div>
+      </div>
+
+      <!-- RELEASES -->
+      <div id="page-releases" class="page">
+        <div class="page-title">Releases</div>
+        <div class="btn-row">
+          <button class="btn btn-green" onclick="openModal('modal-create-release')">+ New Release</button>
+        </div>
+        <div class="tbl-wrap">
+          <table><thead><tr><th>Name</th><th>Platform</th><th>Status</th><th>Step</th><th>Live Since</th><th>Actions</th></tr></thead>
+          <tbody id="releases-tbl"></tbody></table>
+        </div>
+        <div id="deploy-log-panel" style="display:none">
+          <div class="page-title" style="font-size:14px">Deploy Log</div>
+          <div class="deploy-log" id="deploy-log-content"></div>
+        </div>
+      </div>
+
+      <!-- FEATURE FLAGS -->
+      <div id="page-features" class="page">
+        <div class="page-title">Feature Flags</div>
+        <div class="btn-row">
+          <button class="btn btn-green" onclick="openModal('modal-create-flag')">+ Create Flag</button>
+        </div>
+        <div class="tbl-wrap">
+          <table><thead><tr><th>Flag Key</th><th>Description</th><th>State</th><th>Actions</th></tr></thead>
+          <tbody id="features-tbl"></tbody></table>
+        </div>
+      </div>
+
+      <!-- WATCHDOG -->
+      <div id="page-watchdog" class="page">
+        <div class="page-title">Watchdog</div>
+        <div id="watchdog-config-panel" class="card" style="max-width:480px;margin-bottom:20px">
+          <div class="card-title">Configuration</div>
+          <div id="watchdog-details">Loading...</div>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-blue" onclick="triggerWatchdogCheck()">Trigger Check Now</button>
+          <button class="btn btn-ghost" onclick="openModal('modal-watchdog-config')">Configure</button>
+        </div>
+      </div>
+
+      <!-- IMPACT METRICS -->
+      <div id="page-impact" class="page">
+        <div class="page-title">Ministry Impact</div>
+        <div class="btn-row">
+          <button class="btn btn-green" onclick="openModal('modal-add-metric')">+ Log Metric</button>
+          <button class="btn btn-ghost" onclick="loadImpactSummary()">Refresh</button>
+        </div>
+        <div id="impact-summary-grid" class="grid3"></div>
+        <div class="tbl-wrap">
+          <table><thead><tr><th>Metric</th><th>Value</th><th>Period</th><th>Source</th><th>Recorded</th></tr></thead>
+          <tbody id="impact-tbl"></tbody></table>
+        </div>
+      </div>
+
+      <!-- SYSTEMS -->
+      <div id="page-systems" class="page">
+        <div class="page-title">Registered Systems</div>
+        <div class="tbl-wrap">
+          <table><thead><tr><th>Slug</th><th>Trust Level</th><th>Role</th><th>Submissions</th><th>Conflicts</th><th>Status</th></tr></thead>
+          <tbody id="systems-tbl"></tbody></table>
+        </div>
+      </div>
+
+      <!-- PLATFORMS -->
+      <div id="page-platforms" class="page">
+        <div class="page-title">Governed Platforms</div>
+        <div class="btn-row">
+          <button class="btn btn-green" onclick="openModal('modal-create-platform')">+ Register Platform</button>
+        </div>
+        <div class="tbl-wrap">
+          <table><thead><tr><th>Slug</th><th>Domain</th><th>Live Slot</th><th>Deploy Freeze</th><th>Actions</th></tr></thead>
+          <tbody id="platforms-tbl"></tbody></table>
+        </div>
+      </div>
+
+      <!-- NOTIFICATIONS -->
+      <div id="page-notifications" class="page">
+        <div class="page-title">Notification Channels</div>
+        <div class="btn-row">
+          <button class="btn btn-green" onclick="openModal('modal-add-channel')">+ Add Channel</button>
+        </div>
+        <div class="tbl-wrap">
+          <table><thead><tr><th>Name</th><th>Type</th><th>Severity</th><th>Enabled</th><th>Actions</th></tr></thead>
+          <tbody id="channels-tbl"></tbody></table>
+        </div>
+      </div>
+
+      <!-- CALENDAR -->
+      <div id="page-calendar" class="page">
+        <div class="page-title">Ministry Calendar</div>
+        <div class="btn-row">
+          <button class="btn btn-green" onclick="openModal('modal-add-block')">+ Add Block</button>
+          <button class="btn btn-ghost" onclick="checkCalendarNow()">Check Now</button>
+        </div>
+        <div id="calendar-check-result" class="card" style="max-width:400px;margin-bottom:16px;display:none"></div>
+        <div class="tbl-wrap">
+          <table><thead><tr><th>Block Name</th><th>Type</th><th>Starts</th><th>Ends</th><th>Blocks Deploy</th></tr></thead>
+          <tbody id="calendar-tbl"></tbody></table>
+        </div>
+      </div>
+
+      <!-- AUDIT LOG -->
+      <div id="page-audit" class="page">
+        <div class="page-title">Audit Log</div>
+        <div class="tbl-wrap">
+          <table><thead><tr><th>Event</th><th>Actor</th><th>Target</th><th>Platform</th><th>Time</th></tr></thead>
+          <tbody id="audit-tbl"></tbody></table>
+        </div>
+      </div>
+
+      <!-- SECURITY -->
+      <div id="page-security" class="page">
+        <div class="page-title">Security</div>
+        <div class="btn-row">
+          <button class="btn btn-red" onclick="if(confirm('Lock ALL platforms?')) lockdown()">🔒 Emergency Lockdown</button>
+          <button class="btn btn-ghost" onclick="liftLockdown()">Lift Lockdown</button>
+        </div>
+        <div class="tbl-wrap">
+          <table><thead><tr><th>Snapshot</th><th>Risk Score</th><th>System</th><th>Attribution</th><th>Submitted</th></tr></thead>
+          <tbody id="security-tbl"></tbody></table>
+        </div>
+      </div>
+
+    </div><!-- /main -->
+  </div><!-- /layout -->
+</div><!-- /app -->
+
+<!-- ── Modals ─────────────────────────────────────────────────── -->
+<div id="modal-submit-snapshot" class="modal-overlay">
+  <div class="modal"><h3>Submit Snapshot</h3>
+    <div class="field"><label>Platform Slug</label><input id="snap-platform" placeholder="jubilee-inspire"></div>
+    <div class="field"><label>System Slug</label><input id="snap-system" placeholder="gabriel-workstation"></div>
+    <div class="field"><label>Attribution</label><select id="snap-attribution"><option value="human">Human</option><option value="ai">AI</option><option value="mixed">Mixed</option></select></div>
+    <div class="field"><label>Change Summary</label><textarea id="snap-summary" placeholder="What changed?"></textarea></div>
+    <div class="field"><label>Notes</label><textarea id="snap-notes" placeholder="Optional notes"></textarea></div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal('modal-submit-snapshot')">Cancel</button><button class="btn btn-green" onclick="submitSnapshot()">Submit</button></div>
+  </div>
+</div>
+
+<div id="modal-create-candidate" class="modal-overlay">
+  <div class="modal"><h3>Create Candidate</h3>
+    <div class="field"><label>Platform ID</label><input id="cand-platform" placeholder="UUID"></div>
+    <div class="field"><label>Name</label><input id="cand-name" placeholder="e.g. Sprint 12 Build"></div>
+    <div class="field"><label>Snapshot IDs (comma-separated)</label><input id="cand-snaps" placeholder="CTX-..., CTX-..."></div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal('modal-create-candidate')">Cancel</button><button class="btn btn-green" onclick="createCandidate()">Create</button></div>
+  </div>
+</div>
+
+<div id="modal-create-release" class="modal-overlay">
+  <div class="modal"><h3>Create Release</h3>
+    <div class="field"><label>Platform ID</label><input id="rel-platform" placeholder="UUID"></div>
+    <div class="field"><label>Release Name *</label><input id="rel-name" placeholder="e.g. Genesis 3 JSV + Devotional Upgrade"></div>
+    <div class="field"><label>Dedication (optional)</label><textarea id="rel-dedication" placeholder="Dedicated to the glory of Yahuah..."></textarea></div>
+    <div class="field"><label>Schedule (optional ISO date)</label><input id="rel-schedule" placeholder="2026-04-04T06:00:00-07:00"></div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal('modal-create-release')">Cancel</button><button class="btn btn-green" onclick="createRelease()">Create</button></div>
+  </div>
+</div>
+
+<div id="modal-create-flag" class="modal-overlay">
+  <div class="modal"><h3>Create Feature Flag</h3>
+    <div class="field"><label>Platform ID</label><input id="flag-platform" placeholder="UUID"></div>
+    <div class="field"><label>Flag Key</label><input id="flag-key" placeholder="e.g. assessment-j"></div>
+    <div class="field"><label>Display Name</label><input id="flag-name" placeholder="e.g. End Times Assessment"></div>
+    <div class="field"><label>Default State</label><select id="flag-state"><option value="disabled">Disabled</option><option value="admin-only">Admin Only</option><option value="all">All Users</option></select></div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal('modal-create-flag')">Cancel</button><button class="btn btn-green" onclick="createFlag()">Create</button></div>
+  </div>
+</div>
+
+<div id="modal-create-platform" class="modal-overlay">
+  <div class="modal"><h3>Register Platform</h3>
+    <div class="field"><label>Slug</label><input id="plat-slug" placeholder="jubilee-inspire"></div>
+    <div class="field"><label>Display Name</label><input id="plat-name" placeholder="JubileeInspire.com"></div>
+    <div class="field"><label>Base URL</label><input id="plat-url" placeholder="https://jubileeinspire.com"></div>
+    <div class="field"><label>Service Name (systemd)</label><input id="plat-service" placeholder="jubileeinspire"></div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal('modal-create-platform')">Cancel</button><button class="btn btn-green" onclick="createPlatform()">Register</button></div>
+  </div>
+</div>
+
+<div id="modal-add-channel" class="modal-overlay">
+  <div class="modal"><h3>Add Notification Channel</h3>
+    <div class="field"><label>Channel Name</label><input id="ch-name" placeholder="#jubilee-deploys"></div>
+    <div class="field"><label>Type</label><select id="ch-type"><option value="slack">Slack</option><option value="email">Email</option><option value="sms">SMS</option></select></div>
+    <div class="field"><label>Webhook URL / Email / Phone</label><input id="ch-config" placeholder="https://hooks.slack.com/..."></div>
+    <div class="field"><label>Severity Filter</label><select id="ch-severity"><option value="all">All</option><option value="warning-and-above">Warning+</option><option value="critical-only">Critical Only</option></select></div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal('modal-add-channel')">Cancel</button><button class="btn btn-green" onclick="addChannel()">Add</button></div>
+  </div>
+</div>
+
+<div id="modal-add-block" class="modal-overlay">
+  <div class="modal"><h3>Add Calendar Block</h3>
+    <div class="field"><label>Block Name</label><input id="blk-name" placeholder="Pesach 2026"></div>
+    <div class="field"><label>Type</label><select id="blk-type"><option value="feast_day">Feast Day</option><option value="shabbat">Shabbat</option><option value="maintenance">Maintenance</option><option value="custom">Custom</option></select></div>
+    <div class="field"><label>Starts At (ISO)</label><input id="blk-start" placeholder="2026-04-13T18:00:00-07:00"></div>
+    <div class="field"><label>Ends At (ISO)</label><input id="blk-end" placeholder="2026-04-20T21:00:00-07:00"></div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal('modal-add-block')">Cancel</button><button class="btn btn-green" onclick="addCalendarBlock()">Add</button></div>
+  </div>
+</div>
+
+<div id="modal-add-metric" class="modal-overlay">
+  <div class="modal"><h3>Log Impact Metric</h3>
+    <div class="field"><label>Platform ID</label><input id="met-platform" placeholder="UUID"></div>
+    <div class="field"><label>Metric Name</label><input id="met-name" placeholder="devotional-reads"></div>
+    <div class="field"><label>Value</label><input id="met-value" type="number" placeholder="47"></div>
+    <div class="field"><label>Period</label><select id="met-period"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal('modal-add-metric')">Cancel</button><button class="btn btn-green" onclick="addMetric()">Log</button></div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<script>
+const API = '/api';
+let token = localStorage.getItem('cortex_token');
+let currentPlatformId = localStorage.getItem('cortex_platform_id');
+let currentPlatformSlug = localStorage.getItem('cortex_platform_slug');
+
+// ── Auth ──────────────────────────────────────────────────────────────────
+async function doLogin() {
+    const email = document.getElementById('login-email').value;
+    const pass = document.getElementById('login-pass').value;
+    document.getElementById('login-err').textContent = '';
+    try {
+        const r = await api('/auth/login', 'POST', { email, password: pass }, false);
+        token = r.token;
+        localStorage.setItem('cortex_token', token);
+        document.getElementById('user-info').textContent = r.user.email + ' (' + r.user.role + ')';
+        document.getElementById('login-screen').style.display = 'none';
+        document.getElementById('app').style.display = 'flex';
+        initApp();
+    } catch(e) { document.getElementById('login-err').textContent = e.message; }
+}
+
+function doLogout() {
+    api('/auth/logout', 'POST').catch(()=>{});
+    localStorage.removeItem('cortex_token');
+    localStorage.removeItem('cortex_platform_id');
+    location.reload();
+}
+
+// ── API Helper ─────────────────────────────────────────────────────────────
+async function api(path, method = 'GET', body = null, auth = true) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (auth && token) headers['Authorization'] = 'Bearer ' + token;
+    if (currentPlatformSlug) headers['X-Cortex-Platform'] = currentPlatformSlug;
+    const opts = { method, headers };
+    if (body) opts.body = JSON.stringify(body);
+    const res = await fetch(API + path, opts);
+    const data = await res.json();
+    if (!data.success && res.status !== 200) throw new Error(data.error || 'Request failed');
+    return data;
+}
+
+function toast(msg, type = 'success') {
+    const t = document.createElement('div');
+    t.className = 'toast-msg ' + type;
+    t.textContent = msg;
+    document.getElementById('toast').appendChild(t);
+    setTimeout(() => t.remove(), 4000);
+}
+
+// ── Navigation ─────────────────────────────────────────────────────────────
+function showPage(name) {
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+    document.getElementById('page-' + name).classList.add('active');
+    document.querySelector(`[data-page="${name}"]`)?.classList.add('active');
+    loadPage(name);
+}
+
+function loadPage(name) {
+    const loaders = {
+        dashboard: loadDashboard, snapshots: loadSnapshots, candidates: loadCandidates,
+        releases: loadReleases, features: loadFeatures, watchdog: loadWatchdog,
+        impact: loadImpact, systems: loadSystems, platforms: loadPlatforms,
+        notifications: loadChannels, calendar: loadCalendar, audit: loadAudit,
+        security: loadSecurity, 'release-wall': loadReleaseWall
+    };
+    loaders[name]?.();
+}
+
+// ── App Init ───────────────────────────────────────────────────────────────
+async function initApp() {
+    const me = await api('/auth/me').catch(()=>null);
+    if (!me) { doLogout(); return; }
+    document.getElementById('user-info').textContent = me.user.email + ' (' + me.user.role + ')';
+    await loadPlatformSelector();
+    loadDashboard();
+}
+
+async function loadPlatformSelector() {
+    try {
+        const r = await api('/platforms');
+        const sel = document.getElementById('platform-select');
+        sel.innerHTML = '<option value="">— All Platforms —</option>';
+        for (const p of r.platforms) {
+            const opt = document.createElement('option');
+            opt.value = p.id + '|' + p.slug;
+            opt.textContent = p.display_name;
+            if (p.id === currentPlatformId) opt.selected = true;
+            sel.appendChild(opt);
+        }
+    } catch(e) {}
+}
+
+function switchPlatform(val) {
+    if (!val) { currentPlatformId = null; currentPlatformSlug = null; }
+    else { const [id, slug] = val.split('|'); currentPlatformId = id; currentPlatformSlug = slug; }
+    localStorage.setItem('cortex_platform_id', currentPlatformId || '');
+    localStorage.setItem('cortex_platform_slug', currentPlatformSlug || '');
+    loadPage(document.querySelector('.nav-item.active')?.dataset.page || 'dashboard');
+}
+
+// ── Loaders ────────────────────────────────────────────────────────────────
+async function loadDashboard() {
+    try {
+        const [snaps, audit] = await Promise.all([
+            api('/snapshots?status=pending&limit=5' + (currentPlatformId ? '&platformId=' + currentPlatformId : '')),
+            api('/audit?limit=10' + (currentPlatformId ? '&platformId=' + currentPlatformId : ''))
+        ]);
+        document.getElementById('stat-snapshots').textContent = snaps.snapshots.length;
+
+        if (currentPlatformId) {
+            const rel = await api('/releases?platformId=' + currentPlatformId + '&status=live&limit=1').catch(()=>null);
+            const live = rel?.releases?.[0];
+            document.getElementById('stat-live').textContent = live ? live.release_name : 'None';
+            document.getElementById('stat-live-sub').textContent = live ? 'Live since ' + fmt(live.live_since) : '';
+
+            const wd = await api('/watchdog/status?platformId=' + currentPlatformId).catch(()=>null);
+            document.getElementById('stat-watchdog').textContent = wd?.active ? '🟢 Active' : '⚫ Idle';
+            document.getElementById('stat-watchdog-sub').textContent = wd?.active ? wd.minutesRemaining + ' min remaining' : '';
+        }
+
+        const tbody = document.getElementById('dash-activity');
+        tbody.innerHTML = audit.entries.map(e => `<tr><td><code>${e.event_type}</code></td><td>${e.actor_display || e.actor_id || '—'}</td><td>${e.platform_id ? e.platform_id.slice(0,8)+'...' : '—'}</td><td>${fmt(e.occurred_at)}</td></tr>`).join('');
+    } catch(e) { console.error(e); }
+}
+
+async function loadReleaseWall() {
+    const r = await api('/releases?limit=30' + (currentPlatformId ? '&platformId=' + currentPlatformId : '')).catch(()=>({releases:[]}));
+    const grid = document.getElementById('release-wall-grid');
+    grid.innerHTML = r.releases.map(rel => `
+        <div class="release-card ${rel.status === 'live' ? 'live-card' : ''}">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><span class="badge ${rel.status}">${rel.status}</span>${rel.status === 'live' ? '<span style="font-size:10px;color:var(--green)">● LIVE</span>' : ''}</div>
+            <div class="rc-name">${esc(rel.release_name)}</div>
+            ${rel.dedication ? `<div class="rc-dedic">"${esc(rel.dedication)}"</div>` : ''}
+            <div class="rc-meta"><span>${rel.platform_slug}</span><span>${rel.live_since ? fmt(rel.live_since) : fmt(rel.created_at)}</span></div>
+        </div>`).join('') || '<div style="color:var(--text3);padding:20px">No releases yet.</div>';
+}
+
+async function loadSnapshots() {
+    const r = await api('/snapshots?limit=50' + (currentPlatformId ? '&platformId=' + currentPlatformId : '')).catch(()=>({snapshots:[]}));
+    document.getElementById('snapshots-tbl').innerHTML = r.snapshots.map(s => {
+        const rc = s.risk_score >= 70 ? 'red' : s.risk_score >= 40 ? '#eab308' : 'var(--green)';
+        return `<tr><td><code style="font-size:11px">${s.id}</code></td><td>${esc(s.system_name)}</td><td><span class="badge ${s.attribution}">${s.attribution}</span></td>
+        <td><div class="risk-bar"><div class="risk-fill" style="width:${s.risk_score}%;background:${rc}"></div></div><span style="color:${rc}">${s.risk_score}</span></td>
+        <td><span class="badge ${s.status}">${s.status}</span></td><td style="color:var(--text3)">${fmt(s.submitted_at)}</td></tr>`;
+    }).join('') || '<tr><td colspan="6" style="color:var(--text3);text-align:center;padding:20px">No snapshots</td></tr>';
+}
+
+async function loadCandidates() {
+    const r = await api('/candidates' + (currentPlatformId ? '?platformId=' + currentPlatformId : '')).catch(()=>({candidates:[]}));
+    document.getElementById('candidates-tbl').innerHTML = r.candidates.map(c => {
+        const conflicts = c.conflict_report?.conflicts?.length || 0;
+        return `<tr><td><code style="font-size:11px">${c.id.slice(0,8)}...</code></td><td>${esc(c.platform_slug)}</td>
+        <td>${(c.snapshot_ids||[]).length}</td>
+        <td style="color:${conflicts > 0 ? 'var(--red)' : 'var(--green)'}">${conflicts}</td>
+        <td><span class="badge ${c.status}">${c.status}</span></td>
+        <td><button class="btn btn-ghost" style="font-size:10px;padding:3px 8px" onclick="runReconcile('${c.id}')">Reconcile</button>
+        <button class="btn btn-ghost" style="font-size:10px;padding:3px 8px;margin-left:4px" onclick="promoteCandidate('${c.id}')">→ Release</button></td></tr>`;
+    }).join('') || '<tr><td colspan="6" style="color:var(--text3);text-align:center;padding:20px">No candidates</td></tr>';
+}
+
+async function loadReleases() {
+    const r = await api('/releases?limit=30' + (currentPlatformId ? '&platformId=' + currentPlatformId : '')).catch(()=>({releases:[]}));
+    document.getElementById('releases-tbl').innerHTML = r.releases.map(rel => `
+        <tr><td style="font-weight:600">${esc(rel.release_name)}</td><td>${esc(rel.platform_slug)}</td>
+        <td><span class="badge ${rel.status}">${rel.status}</span></td>
+        <td style="color:var(--text3)">${rel.deploy_step || 0}/11</td>
+        <td style="color:var(--text3)">${rel.live_since ? fmt(rel.live_since) : '—'}</td>
+        <td>
+            ${rel.status === 'draft' ? `<button class="btn btn-green" style="font-size:10px;padding:3px 8px" onclick="deployRelease('${rel.id}','${esc(rel.release_name)}')">Deploy</button>` : ''}
+            ${rel.status === 'live' ? `<button class="btn btn-ghost" style="font-size:10px;padding:3px 8px" onclick="watchDeployLog('${rel.id}')">Log</button>` : ''}
+            <button class="btn btn-ghost" style="font-size:10px;padding:3px 8px;margin-left:4px;color:var(--red)" onclick="if(confirm('Rollback to this release?')) rollbackRelease('${rel.id}')">Rollback</button>
+        </td></tr>`).join('') || '<tr><td colspan="6" style="color:var(--text3);text-align:center;padding:20px">No releases</td></tr>';
+}
+
+async function loadFeatures() {
+    const r = await api('/features' + (currentPlatformId ? '?platformId=' + currentPlatformId : '')).catch(()=>({flags:[]}));
+    document.getElementById('features-tbl').innerHTML = r.flags.map(f => `
+        <tr><td><code>${esc(f.flag_key)}</code></td><td style="color:var(--text2)">${esc(f.description || '')}</td>
+        <td><span class="badge ${f.state === 'disabled' ? 'failed' : 'live'}">${f.state}</span></td>
+        <td>
+            <button class="btn btn-ghost" style="font-size:10px;padding:3px 8px" onclick="toggleFlag('${f.id}','${f.state === 'disabled' ? 'all' : 'off'}')">
+                ${f.state === 'disabled' ? 'Enable' : 'Disable'}
+            </button>
+            ${f.state === 'disabled' ? `<button class="btn btn-ghost" style="font-size:10px;padding:3px 8px;margin-left:4px" onclick="toggleFlag('${f.id}','admin-only')">Admin Only</button>` : ''}
+        </td></tr>`).join('') || '<tr><td colspan="4" style="color:var(--text3);text-align:center;padding:20px">No flags</td></tr>';
+}
+
+async function loadWatchdog() {
+    if (!currentPlatformId) { document.getElementById('watchdog-details').textContent = 'Select a platform first.'; return; }
+    const r = await api('/watchdog/status?platformId=' + currentPlatformId).catch(()=>null);
+    const cfg = r?.config;
+    document.getElementById('watchdog-details').innerHTML = cfg ? `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px">
+            <div><span style="color:var(--text2)">Status:</span> <b style="color:${r.active ? 'var(--green)' : 'var(--text3)'}">${r.active ? '🟢 Active' : '⚫ Idle'}</b></div>
+            <div><span style="color:var(--text2)">Duration:</span> ${cfg.duration_minutes}m</div>
+            <div><span style="color:var(--text2)">Error Threshold:</span> ${cfg.error_rate_threshold}%</div>
+            <div><span style="color:var(--text2)">Latency Threshold:</span> ${cfg.latency_threshold_ms}ms</div>
+            <div><span style="color:var(--text2)">Auto-Rollback:</span> ${cfg.auto_rollback ? 'Yes' : 'No'}</div>
+            <div><span style="color:var(--text2)">Last Check:</span> ${cfg.last_check_at ? fmt(cfg.last_check_at) : 'Never'}</div>
+        </div>` : '<span style="color:var(--text3)">Not configured</span>';
+}
+
+async function loadImpact() { loadImpactSummary(); }
+async function loadImpactSummary() {
+    if (!currentPlatformId) return;
+    const r = await api('/impact/summary?platformId=' + currentPlatformId).catch(()=>({summary:[]}));
+    document.getElementById('impact-summary-grid').innerHTML = r.summary.map(m => `
+        <div class="card"><div class="card-title">${esc(m.metric_name)}</div><div class="card-val">${Number(m.total).toLocaleString()}</div><div class="card-sub">avg ${Number(m.avg).toFixed(1)} / ${m.readings} readings</div></div>
+    `).join('') || '';
+    const rows = await api('/impact?limit=30' + (currentPlatformId ? '&platformId=' + currentPlatformId : '')).catch(()=>({metrics:[]}));
+    document.getElementById('impact-tbl').innerHTML = rows.metrics.map(m => `<tr><td>${esc(m.metric_name)}</td><td style="font-weight:700">${Number(m.metric_value).toLocaleString()}</td><td>${m.period}</td><td>${m.source}</td><td style="color:var(--text3)">${fmt(m.recorded_at)}</td></tr>`).join('') || '<tr><td colspan="5" style="color:var(--text3);text-align:center;padding:20px">No metrics</td></tr>';
+}
+
+async function loadSystems() {
+    const r = await api('/systems').catch(()=>({systems:[]}));
+    document.getElementById('systems-tbl').innerHTML = r.systems.map(s => `
+        <tr><td><code>${esc(s.slug)}</code><br><span style="color:var(--text2);font-size:11px">${esc(s.display_name)}</span></td>
+        <td><span class="badge ${s.trust_level.includes('admin') ? 'live' : s.trust_level.includes('audit') ? 'ai' : 'draft'}">${s.trust_level}</span></td>
+        <td style="color:var(--text3)">${s.deployment_role}</td>
+        <td>${s.submission_count}</td><td style="color:${s.conflict_count > 0 ? 'var(--red)' : 'var(--text3)'}">${s.conflict_count}</td>
+        <td><span class="badge ${s.is_active ? 'live' : 'failed'}">${s.is_active ? 'active' : 'inactive'}</span></td></tr>`).join('') || '<tr><td colspan="6" style="color:var(--text3);text-align:center;padding:20px">No systems registered</td></tr>';
+}
+
+async function loadPlatforms() {
+    const r = await api('/platforms').catch(()=>({platforms:[]}));
+    document.getElementById('platforms-tbl').innerHTML = r.platforms.map(p => `
+        <tr><td><code>${esc(p.slug)}</code></td><td style="color:var(--text2)">${esc(p.base_url || '—')}</td>
+        <td><span class="badge live">Slot ${p.live_slot}</span></td>
+        <td style="color:${p.deploy_blocked ? 'var(--red)' : 'var(--text3)'}">${p.deploy_blocked ? '🔒 FROZEN' : '✓ Open'}</td>
+        <td>
+            <button class="btn btn-ghost" style="font-size:10px;padding:3px 8px" onclick="${p.deploy_blocked ? `liftFreeze('${p.id}')` : `setFreeze('${p.id}')`}">
+                ${p.deploy_blocked ? 'Lift Freeze' : 'Set Freeze'}
+            </button>
+        </td></tr>`).join('') || '<tr><td colspan="5" style="color:var(--text3);text-align:center;padding:20px">No platforms</td></tr>';
+}
+
+async function loadChannels() {
+    const r = await api('/notify/channels' + (currentPlatformId ? '?platformId=' + currentPlatformId : '')).catch(()=>({channels:[]}));
+    document.getElementById('channels-tbl').innerHTML = r.channels.map(c => `
+        <tr><td>${esc(c.channel_name || '—')}</td><td><span class="badge draft">${c.channel_type}</span></td>
+        <td style="color:var(--text2)">${c.severity_filter}</td>
+        <td><span class="badge ${c.enabled ? 'live' : 'failed'}">${c.enabled ? 'ON' : 'OFF'}</span></td>
+        <td><button class="btn btn-ghost" style="font-size:10px;padding:3px 8px" onclick="testChannel('${c.id}')">Test</button></td></tr>`).join('') || '<tr><td colspan="5" style="color:var(--text3);text-align:center;padding:20px">No channels</td></tr>';
+}
+
+async function loadCalendar() {
+    const r = await api('/calendar/blocks' + (currentPlatformId ? '?platformId=' + currentPlatformId : '')).catch(()=>({blocks:[]}));
+    document.getElementById('calendar-tbl').innerHTML = r.blocks.map(b => `
+        <tr><td style="font-weight:600">${esc(b.block_name)}</td><td><span class="badge draft">${b.block_type}</span></td>
+        <td style="color:var(--text2)">${fmt(b.starts_at)}</td><td style="color:var(--text2)">${fmt(b.ends_at)}</td>
+        <td style="color:${b.blocks_deploy ? 'var(--red)' : 'var(--text3)'}">${b.blocks_deploy ? '🚫 Yes' : 'No'}</td></tr>`).join('') || '<tr><td colspan="5" style="color:var(--text3);text-align:center;padding:20px">No calendar blocks</td></tr>';
+}
+
+async function loadAudit() {
+    const r = await api('/audit?limit=50' + (currentPlatformId ? '&platformId=' + currentPlatformId : '')).catch(()=>({entries:[]}));
+    document.getElementById('audit-tbl').innerHTML = r.entries.map(e => `
+        <tr><td><code style="font-size:11px">${e.event_type}</code></td><td style="color:var(--text2)">${esc(e.actor_display || e.actor_id || '—')}</td>
+        <td style="color:var(--text3)">${e.target_type ? e.target_type + '/' + (e.target_id || '').slice(0,8) : '—'}</td>
+        <td style="color:var(--text3)">${e.platform_id ? e.platform_id.slice(0,8)+'...' : '—'}</td>
+        <td style="color:var(--text3)">${fmt(e.occurred_at)}</td></tr>`).join('') || '<tr><td colspan="5" style="color:var(--text3);text-align:center;padding:20px">No entries</td></tr>';
+}
+
+async function loadSecurity() {
+    const r = await api('/security/report' + (currentPlatformId ? '?platformId=' + currentPlatformId : '')).catch(()=>({highRiskSnapshots:[]}));
+    document.getElementById('security-tbl').innerHTML = r.highRiskSnapshots.map(s => {
+        const rc = s.risk_score >= 70 ? 'var(--red)' : 'var(--yellow)';
+        return `<tr><td><code style="font-size:11px">${s.id}</code></td>
+        <td><div class="risk-bar"><div class="risk-fill" style="width:${s.risk_score}%;background:${rc}"></div></div><span style="color:${rc};font-weight:700">${s.risk_score}</span></td>
+        <td>${esc(s.system_slug)}</td><td><span class="badge ${s.attribution}">${s.attribution}</span></td>
+        <td style="color:var(--text3)">${fmt(s.submitted_at)}</td></tr>`;
+    }).join('') || '<tr><td colspan="5" style="color:var(--text3);text-align:center;padding:20px">No high-risk snapshots</td></tr>';
+}
+
+// ── Actions ────────────────────────────────────────────────────────────────
+async function runReconcile(candidateId) {
+    try { const r = await api('/reconcile/run', 'POST', { candidateId }); toast(`Reconcile complete: ${r.conflicts?.length || 0} conflict(s)`, r.conflicts?.length > 0 ? 'error' : 'success'); loadCandidates(); }
+    catch(e) { toast(e.message, 'error'); }
+}
+
+async function promoteCandidate(candidateId) {
+    const name = prompt('Release Name (required):');
+    if (!name) return;
+    const dedication = prompt('Dedication (optional):');
+    try { await api(`/candidates/${candidateId}/promote-to-release`, 'POST', { releaseName: name, dedication }); toast('Release created!', 'success'); showPage('releases'); }
+    catch(e) { toast(e.message, 'error'); }
+}
+
+async function deployRelease(releaseId, releaseName) {
+    if (!confirm(`Deploy "${releaseName}" to production?`)) return;
+    const dedication = prompt('Dedication (optional):');
+    try {
+        const r = await api(`/releases/${releaseId}/deploy`, 'POST', { dedication });
+        toast('Deployment initiated — ' + r.releaseName, 'success');
+        watchDeployLog(releaseId);
+        loadReleases();
+    } catch(e) { toast(e.message, 'error'); }
+}
+
+async function rollbackRelease(releaseId) {
+    try { const r = await api(`/releases/${releaseId}/rollback`, 'POST'); toast('Rollback: ' + r.restoredRelease, 'success'); loadReleases(); }
+    catch(e) { toast(e.message, 'error'); }
+}
+
+function watchDeployLog(releaseId) {
+    const panel = document.getElementById('deploy-log-panel');
+    const content = document.getElementById('deploy-log-content');
+    panel.style.display = 'block';
+    content.innerHTML = '<span style="color:var(--text3)">Connecting...</span>';
+    const es = new EventSource(`/api/releases/${releaseId}/deploy-log`);
+    es.onmessage = e => {
+        const d = JSON.parse(e.data);
+        content.innerHTML = (d.log || []).map(l => `<div class="step-${l.status}">[${l.status.toUpperCase()}] Step ${l.step}: ${l.name}${l.error ? ' — ERROR: '+l.error : ''}</div>`).join('');
+        if (['live','failed','rolled_back'].includes(d.status)) { es.close(); content.innerHTML += `<div style="color:var(--${d.status === 'live' ? 'green' : 'red'});font-weight:700;margin-top:8px">★ ${d.status.toUpperCase()}</div>`; }
+    };
+    es.onerror = () => { es.close(); };
+}
+
+async function toggleFlag(flagId, scope) {
+    try { await api(`/features/${flagId}/toggle`, 'POST', { scope }); toast('Flag updated', 'success'); loadFeatures(); }
+    catch(e) { toast(e.message, 'error'); }
+}
+
+async function triggerWatchdogCheck() {
+    if (!currentPlatformId) { toast('Select a platform first', 'error'); return; }
+    try { const r = await api('/watchdog/trigger-check', 'POST', { platformId: currentPlatformId }); toast(`Check: ${r.result.pass ? '✓ Pass' : '✗ Fail'} (${r.result.statusCode || r.result.error || 'no response'})`, r.result.pass ? 'success' : 'error'); loadWatchdog(); }
+    catch(e) { toast(e.message, 'error'); }
+}
+
+async function checkCalendarNow() {
+    if (!currentPlatformId) { toast('Select a platform first', 'error'); return; }
+    try {
+        const r = await api('/calendar/check?platformId=' + currentPlatformId);
+        const el = document.getElementById('calendar-check-result');
+        el.style.display = 'block';
+        el.innerHTML = `<div class="card-title">Calendar Check — Now</div><div style="color:${r.blocked ? 'var(--red)' : 'var(--green)';font-weight:700">${r.blocked ? '🚫 BLOCKED: ' + r.reason : '✓ Deployment is permitted'}</div>`;
+    } catch(e) { toast(e.message, 'error'); }
+}
+
+async function testChannel(channelId) {
+    try { await api(`/notify/test/${channelId}`, 'POST'); toast('Test notification sent', 'success'); }
+    catch(e) { toast(e.message, 'error'); }
+}
+
+async function setFreeze(platformId) {
+    const reason = prompt('Reason for deploy freeze:') || 'Manual freeze';
+    try { await api(`/platforms/${platformId}`, 'PATCH', { deployBlocked: true, deployBlockedReason: reason }); toast('Deploy freeze active', 'success'); loadPlatforms(); }
+    catch(e) { toast(e.message, 'error'); }
+}
+
+async function liftFreeze(platformId) {
+    try { await api(`/platforms/${platformId}`, 'PATCH', { deployBlocked: false, deployBlockedReason: null }); toast('Freeze lifted', 'success'); loadPlatforms(); }
+    catch(e) { toast(e.message, 'error'); }
+}
+
+async function lockdown() {
+    const reason = prompt('Lockdown reason (required):');
+    if (!reason) return;
+    try { await api('/security/lockdown', 'POST', { reason }); toast('🔒 ALL PLATFORMS LOCKED', 'error'); loadPlatforms(); }
+    catch(e) { toast(e.message, 'error'); }
+}
+
+async function liftLockdown() {
+    if (!confirm('Lift emergency lockdown on all platforms?')) return;
+    try { await api('/security/lockdown/lift', 'POST'); toast('Lockdown lifted', 'success'); loadPlatforms(); }
+    catch(e) { toast(e.message, 'error'); }
+}
+
+// ── Modal CRUD ─────────────────────────────────────────────────────────────
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.modal-overlay').forEach(m => m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); }));
+
+async function submitSnapshot() {
+    try {
+        await api('/snapshots/submit', 'POST', {
+            platformSlug: document.getElementById('snap-platform').value,
+            systemSlug: document.getElementById('snap-system').value,
+            attribution: document.getElementById('snap-attribution').value,
+            changeSummary: document.getElementById('snap-summary').value,
+            notes: document.getElementById('snap-notes').value
+        });
+        toast('Snapshot submitted', 'success'); closeModal('modal-submit-snapshot'); loadSnapshots();
+    } catch(e) { toast(e.message, 'error'); }
+}
+
+async function createCandidate() {
+    try {
+        const snapIds = document.getElementById('cand-snaps').value.split(',').map(s=>s.trim()).filter(Boolean);
+        await api('/candidates', 'POST', { platformId: document.getElementById('cand-platform').value, displayName: document.getElementById('cand-name').value, snapshotIds: snapIds });
+        toast('Candidate created', 'success'); closeModal('modal-create-candidate'); loadCandidates();
+    } catch(e) { toast(e.message, 'error'); }
+}
+
+async function createRelease() {
+    const name = document.getElementById('rel-name').value;
+    if (!name) { toast('Release name is required', 'error'); return; }
+    try {
+        await api('/releases', 'POST', { platformId: document.getElementById('rel-platform').value, releaseName: name, dedication: document.getElementById('rel-dedication').value, scheduledAt: document.getElementById('rel-schedule').value || null });
+        toast('Release created', 'success'); closeModal('modal-create-release'); loadReleases();
+    } catch(e) { toast(e.message, 'error'); }
+}
+
+async function createFlag() {
+    try {
+        await api('/features', 'POST', { platformId: document.getElementById('flag-platform').value, flagKey: document.getElementById('flag-key').value, displayName: document.getElementById('flag-name').value, defaultState: document.getElementById('flag-state').value });
+        toast('Feature flag created', 'success'); closeModal('modal-create-flag'); loadFeatures();
+    } catch(e) { toast(e.message, 'error'); }
+}
+
+async function createPlatform() {
+    try {
+        await api('/platforms', 'POST', { slug: document.getElementById('plat-slug').value, displayName: document.getElementById('plat-name').value, baseUrl: document.getElementById('plat-url').value, serviceName: document.getElementById('plat-service').value });
+        toast('Platform registered', 'success'); closeModal('modal-create-platform'); loadPlatforms(); loadPlatformSelector();
+    } catch(e) { toast(e.message, 'error'); }
+}
+
+async function addChannel() {
+    const type = document.getElementById('ch-type').value;
+    const val = document.getElementById('ch-config').value;
+    const config = type === 'slack' ? { webhook_url: val } : type === 'email' ? { to_address: val } : { phone: val };
+    try {
+        await api('/notify/channels', 'POST', { platformId: currentPlatformId, channelName: document.getElementById('ch-name').value, channelType: type, config, severityFilter: document.getElementById('ch-severity').value });
+        toast('Channel added', 'success'); closeModal('modal-add-channel'); loadChannels();
+    } catch(e) { toast(e.message, 'error'); }
+}
+
+async function addCalendarBlock() {
+    try {
+        await api('/calendar/blocks', 'POST', { platformId: currentPlatformId, blockName: document.getElementById('blk-name').value, blockType: document.getElementById('blk-type').value, startsAt: document.getElementById('blk-start').value, endsAt: document.getElementById('blk-end').value, blocksDeploy: true });
+        toast('Calendar block added', 'success'); closeModal('modal-add-block'); loadCalendar();
+    } catch(e) { toast(e.message, 'error'); }
+}
+
+async function addMetric() {
+    try {
+        await api('/impact', 'POST', { platformId: document.getElementById('met-platform').value || currentPlatformId, metricName: document.getElementById('met-name').value, metricValue: parseFloat(document.getElementById('met-value').value), period: document.getElementById('met-period').value });
+        toast('Metric logged', 'success'); closeModal('modal-add-metric'); loadImpact();
+    } catch(e) { toast(e.message, 'error'); }
+}
+
+// ── Utilities ──────────────────────────────────────────────────────────────
+function fmt(ts) { if (!ts) return '—'; try { return new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch { return ts; } }
+function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// ── Boot ───────────────────────────────────────────────────────────────────
+if (token) {
+    document.getElementById('login-screen').style.display = 'none';
+    document.getElementById('app').style.display = 'flex';
+    initApp();
+} else {
+    document.getElementById('login-email').addEventListener('keydown', e => e.key === 'Enter' && document.getElementById('login-pass').focus());
+    document.getElementById('login-pass').addEventListener('keydown', e => e.key === 'Enter' && doLogin());
+}
+</script>
+</body>
+</html>
